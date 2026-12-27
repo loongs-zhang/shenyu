@@ -120,6 +120,26 @@ class ShenyuPluginCatalogOrderingTest {
         assertEquals(10, a.getOrder());
     }
 
+    @Test
+    void testMixedSourceCycleFailsClosed() {
+        cache("a", 0, Set.of("b"), Set.of(), "Proxy");
+        TestPlugin a = new TestPlugin("a", 10);
+        TestPlugin b = new TestPlugin("b", 20, Set.of("a"), Set.of());
+        assertThrows(IllegalStateException.class, () -> new ShenyuPluginCatalog(List.of(a, b), (key, message) -> { }));
+        assertEquals(0, BaseDataCache.getInstance().obtainPluginData("a").getSort());
+        assertEquals(20, b.getOrder());
+    }
+
+    @Test
+    void testMixedSourceCompatibleDuplicateEdgeIsSolved() {
+        cache("a", 20, null, null, "Proxy");
+        TestPlugin a = new TestPlugin("a", 20);
+        TestPlugin b = new TestPlugin("b", 10, Set.of("a"), Set.of());
+        ShenyuPluginCatalog catalog = new ShenyuPluginCatalog(List.of(b, a), (key, message) -> { });
+        assertEquals(List.of("a", "b"), names(catalog.getEnabledPlugins()));
+        assertTrue(b.getOrder() > 20);
+    }
+
     private void cache(final String name, final int sort, final Set<String> after, final Set<String> before, final String role) {
         BaseDataCache.getInstance().cachePluginData(PluginData.builder()
                 .id("id-" + name).name(name).sort(sort).enabled(true).role(role)

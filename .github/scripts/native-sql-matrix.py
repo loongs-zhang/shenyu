@@ -88,7 +88,10 @@ def fragment_columns(mapper):
         raise AssertionError(f"Unexpected plugin list projection: {listing}")
     if detail != listing + ["plugin_jar"]:
         raise AssertionError("Detail/export must retain plugin_jar")
-    return listing, detail
+    anchor = [column.strip() for column in expand("Anchor_Column_List").split(",")]
+    if anchor != ["sort_after", "sort_before"]:
+        raise AssertionError(f"Unexpected plugin anchor projection: {anchor}")
+    return listing, detail, anchor
 
 
 def verify_index_rows(rows, postgres=False):
@@ -228,6 +231,18 @@ class Engine:
             raise AssertionError("Plugin JAR bytes changed")
         if scalar(self.sql("SELECT name FROM plugin" + where)) != "sqlMatrixPlugin":
             raise AssertionError("Plugin metadata changed")
+
+    def check_plugin_anchor_columns(self, anchor):
+        where = f" WHERE id='{SENTINEL}';"
+        after = '["global","redirect"]'
+        before = '["sign"]'
+        after_column, before_column = anchor
+        self.sql(f"UPDATE plugin SET {after_column}='{after}', {before_column}='{before}'" + where)
+        if scalar(self.sql(f"SELECT {after_column} FROM plugin" + where)) != after:
+            raise AssertionError("Plugin sort_after JSON array was truncated or altered")
+        if scalar(self.sql(f"SELECT {before_column} FROM plugin" + where)) != before:
+            raise AssertionError("Plugin sort_before JSON array was truncated or altered")
+        self.sql(f"UPDATE plugin SET {after_column}=NULL, {before_column}=NULL" + where)
 
     def indexes(self):
         if self.dialect in ("mysql", "ob"):
@@ -571,7 +586,7 @@ class Engine:
 
 def execute_matrix(dialect, root, output):
     output.mkdir(parents=True, exist_ok=True)
-    listing, detail = fragment_columns(root / "shenyu-admin/src/main/resources/mappers/plugin-sqlmap.xml")
+    listing, detail, anchor = fragment_columns(root / "shenyu-admin/src/main/resources/mappers/plugin-sqlmap.xml")
     results = {"dialect": dialect, "baseline": BASELINE, "image": DIALECTS[dialect][0], "flows": []}
     for flow in ("upgrade", "fresh"):
         engine = Engine(dialect, flow, output)
@@ -600,6 +615,7 @@ def execute_matrix(dialect, root, output):
                 engine.insert_data_permissions()
                 engine.insert_instance_observations()
             engine.check_data(listing, detail)
+            engine.check_plugin_anchor_columns(anchor)
             engine.check_model_selector_capacity()
             current_listing = engine.sql("SELECT " + ",".join(listing) + f" FROM plugin WHERE id='{SENTINEL}';")
             if current_listing != original_listing:

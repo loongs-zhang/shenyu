@@ -138,12 +138,14 @@ public final class PluginOrderResolver {
         }
         for (String name : names) {
             for (String target : after.get(name)) {
-                outgoing.get(target).add(name);
-                indegree.compute(name, (key, value) -> value + 1);
+                if (outgoing.get(target).add(name)) {
+                    indegree.compute(name, (key, value) -> value + 1);
+                }
             }
             for (String target : before.get(name)) {
-                outgoing.get(name).add(target);
-                indegree.compute(target, (key, value) -> value + 1);
+                if (outgoing.get(name).add(target)) {
+                    indegree.compute(target, (key, value) -> value + 1);
+                }
             }
         }
         Deque<String> queue = new ArrayDeque<>();
@@ -197,7 +199,9 @@ public final class PluginOrderResolver {
                 }
             }
             if (!changed) {
-                break;
+                if (!seedUnassigned(topological, effective, byName, after, before, deferred)) {
+                    break;
+                }
             }
         }
         for (String name : topological) {
@@ -210,6 +214,26 @@ public final class PluginOrderResolver {
             return Result.failed(violated, Collections.emptySet());
         }
         return Result.solved(effective, deferred);
+    }
+
+    private static boolean seedUnassigned(final List<String> topological,
+                                          final Map<String, Integer> effective,
+                                          final Map<String, Node> byName,
+                                          final Map<String, Set<String>> after,
+                                          final Map<String, Set<String>> before,
+                                          final Set<String> deferred) {
+        for (String name : topological) {
+            if (effective.containsKey(name) || deferred.contains(name)) {
+                continue;
+            }
+            if (after.get(name).stream().allMatch(effective::containsKey)) {
+                Integer maxAfter = maxTarget(after.get(name), effective);
+                Integer minBefore = minTarget(before.get(name), effective);
+                effective.put(name, candidates(maxAfter, minBefore)[0]);
+                return true;
+            }
+        }
+        return false;
     }
 
     private static Integer computeOrder(final String name,

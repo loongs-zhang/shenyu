@@ -19,10 +19,15 @@ package org.apache.shenyu.common.utils;
 
 import org.apache.shenyu.common.dto.PluginData;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -67,41 +72,165 @@ public final class PluginOrderResolverTest {
         assertEquals(List.of("a", "b", "d", "c"), orderedNames(result.getEffectiveOrders(), nodes));
     }
 
-    @Test
-    public void testAfterCycleFails() {
-        List<PluginOrderResolver.Node> nodes = List.of(
-                anchored("a", Set.of("b"), Set.of()),
-                anchored("b", Set.of("c"), Set.of()),
-                anchored("c", Set.of("a"), Set.of()));
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("cycleCases")
+    public void testCyclesAreRejected(final String name, final List<PluginOrderResolver.Node> nodes,
+                                      final Set<String> expectedCycleMembers) {
         PluginOrderResolver.Result result = PluginOrderResolver.resolve(nodes, false);
-        assertFalse(result.isSolved());
-        assertEquals(Set.of("a", "b", "c"), result.getCyclePlugins());
+        assertFalse(result.isSolved(), name);
+        assertTrue(result.getEffectiveOrders().isEmpty(), name);
+        assertTrue(result.getCyclePlugins().containsAll(expectedCycleMembers),
+                name + " reported " + result.getCyclePlugins());
+    }
+
+    private static Stream<Arguments> cycleCases() {
+        return Stream.of(
+                Arguments.of("after-3-cycle", List.of(
+                        anchored("a", Set.of("b"), Set.of()),
+                        anchored("b", Set.of("c"), Set.of()),
+                        anchored("c", Set.of("a"), Set.of())), Set.of("a", "b", "c")),
+                Arguments.of("after-2-cycle", List.of(
+                        anchored("a", Set.of("b"), Set.of()),
+                        anchored("b", Set.of("a"), Set.of())), Set.of("a", "b")),
+                Arguments.of("after-self-loop", List.of(
+                        anchored("a", Set.of("a"), Set.of())), Set.of("a")),
+                Arguments.of("after-cycle-with-fixed-node", List.of(
+                        fixed("f", 10), anchored("a", Set.of("b"), Set.of()),
+                        anchored("b", Set.of("c"), Set.of()), anchored("c", Set.of("a"), Set.of())),
+                        Set.of("a", "b", "c")),
+                Arguments.of("after-cycle-with-dependent", List.of(
+                        anchored("a", Set.of("b"), Set.of()),
+                        anchored("b", Set.of("a"), Set.of()),
+                        anchored("c", Set.of("a"), Set.of())), Set.of("a", "b")),
+                Arguments.of("before-2-cycle", List.of(
+                        anchored("a", Set.of(), Set.of("b")),
+                        anchored("b", Set.of(), Set.of("a"))), Set.of("a", "b")),
+                Arguments.of("before-3-cycle", List.of(
+                        anchored("a", Set.of(), Set.of("b")),
+                        anchored("b", Set.of(), Set.of("c")),
+                        anchored("c", Set.of(), Set.of("a"))), Set.of("a", "b", "c")),
+                Arguments.of("before-self-loop", List.of(
+                        anchored("a", Set.of(), Set.of("a"))), Set.of("a")),
+                Arguments.of("before-cycle-with-fixed-node", List.of(
+                        fixed("f", 10), anchored("a", Set.of(), Set.of("b")),
+                        anchored("b", Set.of(), Set.of("a"))), Set.of("a", "b")),
+                Arguments.of("mixed-opposing-2-cycle", List.of(
+                        anchored("a", Set.of("b"), Set.of("b")),
+                        anchored("b", Set.of(), Set.of())), Set.of("a", "b")),
+                Arguments.of("mixed-self-loop", List.of(
+                        anchored("a", Set.of("a"), Set.of("a"))), Set.of("a")),
+                Arguments.of("mixed-cycle-with-fixed-node", List.of(
+                        fixed("f", 10),
+                        anchored("a", Set.of("c"), Set.of("b")),
+                        anchored("b", Set.of(), Set.of("c")),
+                        anchored("c", Set.of("b"), Set.of())), Set.of("a", "b", "c")),
+                Arguments.of("multiple-independent-cycles", List.of(
+                        anchored("a", Set.of("b"), Set.of()),
+                        anchored("b", Set.of("a"), Set.of()),
+                        anchored("c", Set.of(), Set.of("d")),
+                        anchored("d", Set.of(), Set.of("c"))), Set.of("a", "b", "c", "d")));
     }
 
     @Test
-    public void testBeforeAndMixedCycleFail() {
+    public void testBeforeAfterCompatibleEdgeIsNotACycle() {
         List<PluginOrderResolver.Node> nodes = List.of(
-                anchored("a", Set.of(), Set.of("b")),
-                anchored("b", Set.of(), Set.of("a")));
-        assertFalse(PluginOrderResolver.resolve(nodes, false).isSolved());
-        List<PluginOrderResolver.Node> mixed = List.of(
+                PluginOrderResolver.node("a", null, 20, Set.of(), Set.of("b")),
+                PluginOrderResolver.node("b", null, 10, Set.of("a"), Set.of()));
+        PluginOrderResolver.Result result = PluginOrderResolver.resolve(nodes, false);
+        assertTrue(result.isSolved());
+        assertEquals(List.of("a", "b"), orderedNames(result.getEffectiveOrders(), nodes));
+    }
+
+    @Test
+    public void testAfterBeforeCompatibleEdgeIsNotACycle() {
+        List<PluginOrderResolver.Node> nodes = List.of(
+                PluginOrderResolver.node("a", null, 10, Set.of("b"), Set.of()),
+                PluginOrderResolver.node("b", null, 20, Set.of(), Set.of("a")));
+        PluginOrderResolver.Result result = PluginOrderResolver.resolve(nodes, false);
+        assertTrue(result.isSolved());
+        assertEquals(List.of("b", "a"), orderedNames(result.getEffectiveOrders(), nodes));
+    }
+
+    @Test
+    public void testDuplicateEdgeAcrossAfterAndBeforeIsSolved() {
+        List<PluginOrderResolver.Node> nodes = List.of(
                 fixed("a", 10), anchored("b", Set.of("a"), Set.of("c")),
                 anchored("c", Set.of("b"), Set.of()));
-        assertFalse(PluginOrderResolver.resolve(mixed, false).isSolved());
+        PluginOrderResolver.Result result = PluginOrderResolver.resolve(nodes, false);
+        assertTrue(result.isSolved());
+        assertEquals(List.of("a", "b", "c"), orderedNames(result.getEffectiveOrders(), nodes));
     }
 
     @Test
-    public void testUnknownTargetDefersInAdminMode() {
+    public void testEmptySingleAndAllFixedNodes() {
+        assertTrue(PluginOrderResolver.resolve(Collections.emptyList(), false).isSolved());
+        assertTrue(PluginOrderResolver.resolve(Collections.emptyList(), false).getEffectiveOrders().isEmpty());
+        List<PluginOrderResolver.Node> single = List.of(anchored("a", Set.of(), Set.of()));
+        PluginOrderResolver.Result singleResult = PluginOrderResolver.resolve(single, false);
+        assertTrue(singleResult.isSolved());
+        assertEquals(0, singleResult.getEffectiveOrders().get("a"));
+        List<PluginOrderResolver.Node> allFixed = List.of(fixed("a", 10), fixed("b", 20));
+        PluginOrderResolver.Result fixedResult = PluginOrderResolver.resolve(allFixed, false);
+        assertTrue(fixedResult.isSolved());
+        assertEquals(Map.of("a", 10, "b", 20), fixedResult.getEffectiveOrders());
+    }
+
+    @Test
+    public void testBlankAndNullTargetsAreIgnored() {
         List<PluginOrderResolver.Node> nodes = List.of(
-                fixed("a", 10), anchored("x", Set.of("a", "global"), Set.of()));
+                PluginOrderResolver.node("a", null, 0, null, Set.of(" ", "")),
+                anchored("b", Set.of("a", " "), null));
+        PluginOrderResolver.Result result = PluginOrderResolver.resolve(nodes, false);
+        assertTrue(result.isSolved());
+        assertEquals(List.of("a", "b"), orderedNames(result.getEffectiveOrders(), nodes));
+    }
+
+    @Test
+    public void testIntegerBoundariesDoNotOverflow() {
+        List<PluginOrderResolver.Node> maxNodes = List.of(
+                fixed("a", Integer.MAX_VALUE), anchored("x", Set.of("a"), Set.of()));
+        assertFalse(PluginOrderResolver.resolve(maxNodes, false).isSolved());
+        List<PluginOrderResolver.Node> minNodes = List.of(
+                fixed("b", Integer.MIN_VALUE), anchored("y", Set.of(), Set.of("b")));
+        assertFalse(PluginOrderResolver.resolve(minNodes, false).isSolved());
+    }
+
+    @Test
+    public void testIntervalSolvedByDuplicateOrderAndTieBreak() {
+        List<PluginOrderResolver.Node> nodes = List.of(
+                fixed("a", 10), fixed("b", 11), anchored("x", Set.of("a"), Set.of("b")));
+        PluginOrderResolver.Result result = PluginOrderResolver.resolve(nodes, false);
+        assertTrue(result.isSolved());
+        assertEquals(11, result.getEffectiveOrders().get("x"));
+        assertEquals(List.of("a", "x", "b"), orderedNames(result.getEffectiveOrders(), nodes));
+    }
+
+    @Test
+    public void testUnsatisfiableIntervalFails() {
+        List<PluginOrderResolver.Node> nodes = List.of(
+                fixed("a", 10),
+                PluginOrderResolver.node("b", 11, -1, Set.of(), Set.of()),
+                anchored("x", Set.of("a"), Set.of("b")));
+        assertFalse(PluginOrderResolver.resolve(nodes, false).isSolved());
+    }
+
+    @Test
+    public void testUnknownTargetDefersTransitivelyInAdminMode() {
+        List<PluginOrderResolver.Node> nodes = List.of(
+                fixed("a", 10),
+                anchored("y", Set.of("a", "global"), Set.of()),
+                anchored("x", Set.of("y"), Set.of()));
         PluginOrderResolver.Result admin = PluginOrderResolver.resolve(nodes, true);
         assertTrue(admin.isSolved());
-        assertEquals(Set.of("x"), admin.getDeferredPlugins());
-        assertFalse(admin.getEffectiveOrders().containsKey("x"));
+        assertEquals(Set.of("x", "y"), admin.getDeferredPlugins());
+        assertTrue(admin.getEffectiveOrders().containsKey("a"));
         PluginOrderResolver.Result gateway = PluginOrderResolver.resolve(List.of(
-                fixed("a", 10), fixed("global", -1), anchored("x", Set.of("a", "global"), Set.of())), false);
+                fixed("a", 10), fixed("global", -1),
+                anchored("y", Set.of("a", "global"), Set.of()),
+                anchored("x", Set.of("y"), Set.of())), false);
         assertTrue(gateway.isSolved());
-        assertTrue(gateway.getEffectiveOrders().get("x") > 10);
+        assertTrue(gateway.getEffectiveOrders().get("y") > 10);
+        assertTrue(gateway.getEffectiveOrders().get("x") > gateway.getEffectiveOrders().get("y"));
     }
 
     @Test

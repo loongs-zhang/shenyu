@@ -81,4 +81,24 @@ class PluginAnchorOrderUtilsTest {
                 PluginAnchorOrderUtils.row("b", 0, null, Set.of("a")));
         assertThrows(ShenyuAdminException.class, () -> PluginAnchorOrderUtils.validateNoCycle(rows));
     }
+
+    @Test
+    void testRejectsCycleWithUnknownTarget() {
+        List<PluginAnchorOrderUtils.Row> rows = List.of(
+                PluginAnchorOrderUtils.row("a", 0, Set.of("b"), null),
+                PluginAnchorOrderUtils.row("b", 0, Set.of("a", "global"), null));
+        assertThrows(ShenyuAdminException.class, () -> PluginAnchorOrderUtils.validateNoCycle(rows));
+    }
+
+    @Test
+    void testCompatibleDuplicateEdgeIsSolved() {
+        List<PluginAnchorOrderUtils.Row> rows = List.of(
+                PluginAnchorOrderUtils.row("a", 10, null, null),
+                PluginAnchorOrderUtils.row("b", 0, Set.of("a"), null),
+                PluginAnchorOrderUtils.row("c", 0, null, Set.of("b")));
+        Map<String, Integer> sorts = PluginAnchorOrderUtils.resolveEffectiveSorts(rows);
+        assertTrue(sorts.get("c") < sorts.get("b"));
+        assertTrue(sorts.get("b") > 10);
+        PluginAnchorOrderUtils.validateNoCycle(rows);
+    }
 }
