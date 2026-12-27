@@ -26,6 +26,8 @@
         <result column="config" jdbcType="VARCHAR" property="config"/>
         <result column="role" jdbcType="VARCHAR" property="role"/>
         <result column="sort" jdbcType="INTEGER" property="sort"/>
+        <result column="sort_after" jdbcType="VARCHAR" property="sortAfter" typeHandler="org.apache.shenyu.admin.mybatis.handler.SetStringTypeHandler"/>
+        <result column="sort_before" jdbcType="VARCHAR" property="sortBefore" typeHandler="org.apache.shenyu.admin.mybatis.handler.SetStringTypeHandler"/>
         <result column="plugin_jar" property="pluginJar"/>
         <result column="enabled" jdbcType="TINYINT" property="enabled"/>
     </resultMap>
@@ -43,6 +45,8 @@
         config,
         role,
         sort,
+        sort_after,
+        sort_before,
         enabled
     </sql>
 
@@ -289,6 +293,8 @@
                     config,
                     role,
                     sort,
+                    sort_after,
+                    sort_before,
                     enabled,
                     plugin_jar)
              VALUES (#{id, jdbcType=VARCHAR},
@@ -298,6 +304,8 @@
                     #{config, jdbcType=VARCHAR},
                     #{role, jdbcType=VARCHAR},
                     #{sort, jdbcType=INTEGER},
+                    #{sortAfter, jdbcType=VARCHAR, typeHandler=org.apache.shenyu.admin.mybatis.handler.SetStringTypeHandler},
+                    #{sortBefore, jdbcType=VARCHAR, typeHandler=org.apache.shenyu.admin.mybatis.handler.SetStringTypeHandler},
                     #{enabled, jdbcType=TINYINT},
                     #{pluginJar, jdbcType=BLOB})
     </insert>
@@ -323,6 +331,12 @@
             </if>
             <if test="sort != null">
                 sort,
+            </if>
+            <if test="sortAfter != null">
+                sort_after,
+            </if>
+            <if test="sortBefore != null">
+                sort_before,
             </if>
             <if test="enabled != null">
                 enabled,
@@ -351,6 +365,12 @@
             <if test="sort != null">
                 #{sort, jdbcType=INTEGER},
             </if>
+            <if test="sortAfter != null">
+                #{sortAfter, jdbcType=VARCHAR, typeHandler=org.apache.shenyu.admin.mybatis.handler.SetStringTypeHandler},
+            </if>
+            <if test="sortBefore != null">
+                #{sortBefore, jdbcType=VARCHAR, typeHandler=org.apache.shenyu.admin.mybatis.handler.SetStringTypeHandler},
+            </if>
             <if test="enabled != null">
                 #{enabled, jdbcType=TINYINT},
             </if>
@@ -367,6 +387,8 @@
                config = #{config, jdbcType=VARCHAR},
                role = #{role, jdbcType=VARCHAR},
                sort = #{sort, jdbcType=INTEGER},
+               sort_after = #{sortAfter, jdbcType=VARCHAR, typeHandler=org.apache.shenyu.admin.mybatis.handler.SetStringTypeHandler},
+               sort_before = #{sortBefore, jdbcType=VARCHAR, typeHandler=org.apache.shenyu.admin.mybatis.handler.SetStringTypeHandler},
                enabled = #{enabled, jdbcType=TINYINT}
          WHERE id = #{id, jdbcType=VARCHAR}
     </update>
@@ -408,6 +430,12 @@
             </if>
             <if test="sort != null">
                 sort = #{sort, jdbcType=INTEGER},
+            </if>
+            <if test="sortAfter != null">
+                sort_after = #{sortAfter, jdbcType=VARCHAR, typeHandler=org.apache.shenyu.admin.mybatis.handler.SetStringTypeHandler},
+            </if>
+            <if test="sortBefore != null">
+                sort_before = #{sortBefore, jdbcType=VARCHAR, typeHandler=org.apache.shenyu.admin.mybatis.handler.SetStringTypeHandler},
             </if>
             <if test="enabled != null">
                 enabled = #{enabled, jdbcType=TINYINT},

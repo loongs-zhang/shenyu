@@ -43,6 +43,7 @@ import org.apache.shenyu.admin.service.configs.plan.PluginTemplateImportResolver
 import org.apache.shenyu.admin.service.publish.PluginEventPublisher;
 import org.apache.shenyu.admin.transfer.PluginTransfer;
 import org.apache.shenyu.admin.utils.Assert;
+import org.apache.shenyu.admin.utils.PluginAnchorOrderUtils;
 import org.apache.shenyu.admin.utils.SessionUtil;
 import org.apache.shenyu.admin.utils.ShenyuResultMessage;
 import org.apache.shenyu.admin.validation.validator.AgentGatewayPluginConfigValidator;
@@ -63,6 +64,7 @@ import java.util.Base64;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -211,9 +213,11 @@ public class PluginServiceImpl implements PluginService {
      */
     @Override
     public List<PluginData> listAll() {
-        return ListUtil.map(pluginMapper.selectAll(), PluginTransfer.INSTANCE::mapToData);
+        List<PluginDO> plugins = pluginMapper.selectAll();
+        Map<String, Integer> effectiveSorts = PluginAnchorOrderUtils.resolveEffectiveSorts(toOrderRows(plugins));
+        return plugins.stream().map(plugin -> PluginTransfer.INSTANCE.mapToData(plugin, effectiveSorts)).collect(Collectors.toList());
     }
-    
+
     @Override
     public List<PluginVO> listAllData() {
         return pluginMapper.selectAll()
@@ -221,10 +225,19 @@ public class PluginServiceImpl implements PluginService {
                 .filter(Objects::nonNull)
                 .map(PluginVO::buildPluginVO).collect(Collectors.toList());
     }
-    
+
     @Override
     public List<PluginData> listAllNotInResource() {
-        return ListUtil.map(pluginMapper.listAllNotInResource(), PluginTransfer.INSTANCE::mapToData);
+        List<PluginDO> plugins = pluginMapper.listAllNotInResource();
+        Map<String, Integer> effectiveSorts = PluginAnchorOrderUtils.resolveEffectiveSorts(toOrderRows(plugins));
+        return plugins.stream().map(plugin -> PluginTransfer.INSTANCE.mapToData(plugin, effectiveSorts)).collect(Collectors.toList());
+    }
+
+    private List<PluginAnchorOrderUtils.Row> toOrderRows(final List<PluginDO> plugins) {
+        return plugins.stream()
+                .filter(Objects::nonNull)
+                .map(plugin -> PluginAnchorOrderUtils.row(plugin.getName(), plugin.getSort(), plugin.getSortAfter(), plugin.getSortBefore()))
+                .collect(Collectors.toList());
     }
 
     @Override
@@ -270,6 +283,7 @@ public class PluginServiceImpl implements PluginService {
             String pluginName = pluginDTO.getName();
             AgentGatewayPluginConfigValidator.validate(pluginName, pluginDTO.getConfig());
             DivideProfileValidator.validateTemplate(pluginName, pluginDTO.getConfig());
+            PluginAnchorOrderUtils.validate(pluginDTO.getSort(), pluginDTO.getSortAfter(), pluginDTO.getSortBefore());
             ConfigImportDecision decision = resolver.resolve(pluginDTO);
             if (decision.action() == ConfigImportAction.REUSE) {
                 errorMsgBuilder
@@ -307,6 +321,7 @@ public class PluginServiceImpl implements PluginService {
         if (Objects.nonNull(pluginDTO.getFile())) {
             Assert.isTrue(checkFile(Base64.getDecoder().decode(pluginDTO.getFile())), AdminConstants.THE_PLUGIN_JAR_FILE_IS_NOT_CORRECT_OR_EXCEEDS_16_MB);
         }
+        PluginAnchorOrderUtils.validate(pluginDTO.getSort(), pluginDTO.getSortAfter(), pluginDTO.getSortBefore());
         PluginDO pluginDO = PluginDO.buildPluginDO(pluginDTO);
         if (pluginMapper.insertSelective(pluginDO) > 0) {
             // publish create event. init plugin data
@@ -332,8 +347,10 @@ public class PluginServiceImpl implements PluginService {
             AgentGatewayPluginConfigValidator.validate(before.getName(), pluginDTO.getConfig());
             DivideProfileValidator.validateTemplate(before.getName(), pluginDTO.getConfig());
         }
+        PluginAnchorOrderUtils.validate(pluginDTO.getSort(), pluginDTO.getSortAfter(), pluginDTO.getSortBefore());
         PluginDO pluginDO = PluginDO.buildPluginDO(pluginDTO);
         if (pluginMapper.updateSelective(pluginDO) > 0) {
+            PluginAnchorOrderUtils.validateNoCycle(toOrderRows(pluginMapper.selectAll()));
             // publish update event.
             pluginEventPublisher.onUpdated(pluginDO, before);
         }
