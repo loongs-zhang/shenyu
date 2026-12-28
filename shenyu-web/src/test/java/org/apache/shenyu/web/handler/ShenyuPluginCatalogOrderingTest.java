@@ -140,6 +140,14 @@ class ShenyuPluginCatalogOrderingTest {
         assertTrue(b.getOrder() > 20);
     }
 
+    @Test
+    void testDuplicateDefaultPluginNamesDoNotBreakSorting() {
+        TestPlugin first = new TestPlugin("", 20);
+        TestPlugin second = new TestPlugin("", 10);
+        ShenyuPluginCatalog catalog = new ShenyuPluginCatalog(List.of(first, second), (key, message) -> { });
+        assertEquals(List.of("", ""), names(catalog.getEnabledPlugins()));
+    }
+
     private void cache(final String name, final int sort, final Set<String> after, final Set<String> before, final String role) {
         BaseDataCache.getInstance().cachePluginData(PluginData.builder()
                 .id("id-" + name).name(name).sort(sort).enabled(true).role(role)

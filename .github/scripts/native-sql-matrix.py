@@ -615,11 +615,12 @@ def execute_matrix(dialect, root, output):
                 engine.insert_data_permissions()
                 engine.insert_instance_observations()
             engine.check_data(listing, detail)
-            engine.check_plugin_anchor_columns(anchor)
             engine.check_model_selector_capacity()
             current_listing = engine.sql("SELECT " + ",".join(listing) + f" FROM plugin WHERE id='{SENTINEL}';")
             if current_listing != original_listing:
                 raise AssertionError("Plugin list metadata changed during migration")
+            # Run the anchor write/read check after the metadata comparison: its UPDATE bumps date_updated.
+            engine.check_plugin_anchor_columns(anchor)
             for table, identifiers in before.items():
                 after = set(engine.sql("SELECT id FROM " + engine.table(table) + ";").split())
                 if not identifiers.issubset(after):
